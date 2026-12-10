@@ -1,67 +1,71 @@
 REPORT z_bw_reload_bdgdswhsl_lm.
 
 CONSTANTS:
-  lc_adso_name     TYPE rsoadsonm VALUE 'BDGDSWHSL',
-  lc_dtp_id        TYPE rsbkdtpnm VALUE 'DTP_00O2TH6BR5X69YG0D3PSXUU7N',
-  " ATTENTION: Specify the exact technical name of the date field/InfoObject in ADSO BDGDSWHSL
-  lc_date_field    TYPE rschanm   VALUE '0CALDAY',
-  lc_tvarvc_name   TYPE rvari_vnam VALUE 'Z_BW_BDGDSWHSL_LM_DONE',
-  lc_wait_interval TYPE i         VALUE 5,   " Polling interval in seconds
-  lc_max_wait_sec  TYPE i         VALUE 900. " Timeout limit: 15 minutes (900 seconds)
+  lc_wait_interval TYPE i VALUE 5,   " Polling interval in seconds
+  lc_max_wait_sec  TYPE i VALUE 900. " Timeout limit: 15 minutes (900 seconds)
 
-" Selection screen parameters for manual testing
+" Selection screen parameters
 SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001.
   PARAMETERS:
-    p_refdt TYPE sy-datum DEFAULT sy-datum OBLIGATORY, " Reference date (defaults to today)
-    p_force AS CHECKBOX DEFAULT abap_false,            " Check to bypass 25th day & TVARVC checks
-    p_test  AS CHECKBOX DEFAULT abap_false.            " Dry Run: simulate logic without changing data
+    p_alias TYPE zbw_adso_reload-proc_alias OBLIGATORY, " Process alias from ZBW_ADSO_RELOAD
+    p_refdt TYPE sy-datum DEFAULT sy-datum OBLIGATORY,  " Reference date (defaults to today)
+    p_force AS CHECKBOX DEFAULT abap_false,             " Check to bypass run day & duplicate checks
+    p_test  AS CHECKBOX DEFAULT abap_false.             " Dry Run: simulate logic without changing data
 SELECTION-SCREEN END OF BLOCK b1.
 
 DATA:
-  lv_day           TYPE i,
-  lv_curr_yyyymm   TYPE c LENGTH 6,
-  lv_last_done_ym  TYPE rvari_val_255,
-  lv_first_day_lm  TYPE sy-datum,
-  lv_last_day_lm   TYPE sy-datum,
-  lt_thx_sel       TYPE rsdrd_thx_sel,
-  ls_thx_sel       TYPE rsdrd_sx_sel,
-  ls_range         TYPE rsdrd_s_range,
-  lt_msg           TYPE rs_t_msg,
-  lo_dtp           TYPE REF TO cl_rsbk_dtp,
-  lo_request       TYPE REF TO cl_rsbk_request,
-  lv_requid        TYPE c LENGTH 30,
-  lv_dtp_state     TYPE rsbkrequest-ustate,
-  lv_waited_sec    TYPE i,
-  ls_tvarvc        TYPE tvarvc.
+  ls_cfg          TYPE zbw_adso_reload,
+  lv_day          TYPE numc2,
+  lv_curr_yyyymm  TYPE zbw_adso_reload-last_done_ym,
+  lv_first_day_lm TYPE sy-datum,
+  lv_last_day_lm  TYPE sy-datum,
+  lt_thx_sel      TYPE rsdrd_thx_sel,
+  ls_thx_sel      TYPE rsdrd_sx_sel,
+  ls_range        TYPE rsdrd_s_range,
+  lt_msg          TYPE rs_t_msg,
+  lo_dtp          TYPE REF TO cl_rsbk_dtp,
+  lo_request      TYPE REF TO cl_rsbk_request,
+  lv_requid       TYPE c LENGTH 30,
+  lv_dtp_state    TYPE rsbkrequest-ustate,
+  lv_waited_sec   TYPE i.
 
 START-OF-SELECTION.
+
+  " Read active configuration for the specified process alias
+  SELECT SINGLE *
+    FROM zbw_adso_reload
+    INTO @ls_cfg
+    WHERE proc_alias = @p_alias
+      AND active     = @abap_true.
+
+  IF sy-subrc <> 0.
+    MESSAGE |Active configuration for alias '{ p_alias }' not found in ZBW_ADSO_RELOAD.| TYPE 'E'.
+  ENDIF.
+
+  IF ls_cfg-adso_name IS INITIAL OR ls_cfg-dtp_id IS INITIAL OR ls_cfg-date_field IS INITIAL.
+    MESSAGE |Incomplete configuration for alias '{ p_alias }' in ZBW_ADSO_RELOAD (check ADSO, DTP, Date Field).| TYPE 'E'.
+  ENDIF.
 
   " Extract the 2-digit day and 6-digit YYYYMM from reference date
   lv_day         = p_refdt+6(2).
   lv_curr_yyyymm = p_refdt+0(6).
 
-  " Read last successful execution period (YYYYMM) from TVARVC
-  SELECT SINGLE low
-    FROM tvarvc
-    INTO @lv_last_done_ym
-    WHERE name = @lc_tvarvc_name
-      AND type = 'P'.
-
-  " 1. Check: run only on the 25th day and only if not yet completed for the current YYYYMM
+  " 1. Check: run only on the configured day and only if not yet completed for the current YYYYMM
   IF p_force = abap_false.
-    IF lv_day <> 25.
-      WRITE: / 'Reference day of the month:', lv_day, '(<> 25). Execution is not required.'.
+    IF lv_day <> ls_cfg-run_day.
+      WRITE: / 'Reference day of the month:', lv_day, '(<>', ls_cfg-run_day, '). Execution is not required.'.
       RETURN.
     ENDIF.
 
-    IF lv_last_done_ym = lv_curr_yyyymm.
-      WRITE: / 'Reload for period', lv_curr_yyyymm, 'was already completed (TVARVC =', lv_last_done_ym, '). Skipping.'.
+    IF ls_cfg-last_done_ym = lv_curr_yyyymm.
+      WRITE: / 'Reload for alias', p_alias, 'and period', lv_curr_yyyymm,
+               'was already completed (LAST_DONE_YM =', ls_cfg-last_done_ym, '). Skipping.'.
       RETURN.
     ENDIF.
 
-    WRITE: / 'Condition met (day = 25, not yet executed for', lv_curr_yyyymm, '). Starting processing...'.
+    WRITE: / 'Condition met (day =', ls_cfg-run_day, ', not yet executed for', lv_curr_yyyymm, '). Starting processing...'.
   ELSE.
-    WRITE: / 'Bypass mode (p_force = X): Skipping day=25 and TVARVC checks. Reference date:', p_refdt.
+    WRITE: / 'Bypass mode (p_force = X): Skipping run day and duplicate checks. Reference date:', p_refdt.
   ENDIF.
 
   " 2. Calculate previous month boundaries (first and last day) relative to reference date
@@ -72,21 +76,22 @@ START-OF-SELECTION.
   lv_first_day_lm      = lv_last_day_lm.
   lv_first_day_lm+6(2) = '01'.              " 1st day of the previous month
 
+  WRITE: / 'Process Alias :', ls_cfg-proc_alias, '| Description:', ls_cfg-description.
   WRITE: / 'Deletion period for the previous month:', lv_first_day_lm, '-', lv_last_day_lm.
 
-  " Check Dry Run mode: stop before modifying data, triggering DTP, or updating TVARVC
+  " Check Dry Run mode: stop before modifying data, triggering DTP, or updating ZBW_ADSO_RELOAD
   IF p_test = abap_true.
     WRITE: / '--- DRY RUN / SIMULATION MODE (p_test = X) ---'.
-    WRITE: / 'Target ADSO   :', lc_adso_name, '| Filter field:', lc_date_field.
-    WRITE: / 'Target DTP    :', lc_dtp_id.
-    WRITE: / 'TVARVC Param  :', lc_tvarvc_name, '| Current value in DB:', lv_last_done_ym.
-    WRITE: / 'Simulation completed successfully. No data or TVARVC entries were modified.'.
+    WRITE: / 'Target ADSO   :', ls_cfg-adso_name, '| Filter field:', ls_cfg-date_field.
+    WRITE: / 'Target DTP    :', ls_cfg-dtp_id.
+    WRITE: / 'Last Done YM  :', ls_cfg-last_done_ym.
+    WRITE: / 'Simulation completed successfully. No data or configuration entries were modified.'.
     RETURN.
   ENDIF.
 
   " 3. Build selection criteria for selective deletion from ADSO
   CLEAR: ls_thx_sel, ls_range.
-  ls_thx_sel-iobjnm = lc_date_field.
+  ls_thx_sel-iobjnm = ls_cfg-date_field.
 
   ls_range-sign   = 'I'.
   ls_range-option = 'BT'.
@@ -99,7 +104,7 @@ START-OF-SELECTION.
   " Execute Selective Deletion
   CALL FUNCTION 'RSDRD_SEL_DELETION'
     EXPORTING
-      i_datatarget      = lc_adso_name
+      i_datatarget      = ls_cfg-adso_name
       i_thx_sel         = lt_thx_sel
       i_del_activ       = abap_true  " Delete from active table
       i_del_update      = abap_false
@@ -125,20 +130,20 @@ START-OF-SELECTION.
     LOOP AT lt_msg INTO DATA(ls_msg).
       WRITE: / ls_msg-msgty, ls_msg-msgid, ls_msg-msgno, ls_msg-msgv1, ls_msg-msgv2.
     ENDLOOP.
-    MESSAGE 'Error while deleting data from ADSO' TYPE 'E'.
+    MESSAGE |Error while deleting data from ADSO { ls_cfg-adso_name }| TYPE 'E'.
   ENDIF.
 
-  WRITE: / 'Data from ADSO', lc_adso_name, 'for the previous month has been successfully deleted.'.
+  WRITE: / 'Data from ADSO', ls_cfg-adso_name, 'for the previous month has been successfully deleted.'.
 
   " 4. Trigger DTP execution, wait for completion (max 15 min), clean up on error/timeout, and activate
   TRY.
-      lo_dtp = cl_rsbk_dtp=>factory( lc_dtp_id ).
+      lo_dtp = cl_rsbk_dtp=>factory( ls_cfg-dtp_id ).
       lo_request = lo_dtp->create_request( ).
       lv_requid = lo_request->get_requid30( ).
 
       " Start DTP background job
       lo_request->doit( ).
-      WRITE: / 'DTP', lc_dtp_id, 'started. Request ID:', lv_requid.
+      WRITE: / 'DTP', ls_cfg-dtp_id, 'started. Request ID:', lv_requid.
 
       CLEAR lv_waited_sec.
 
@@ -164,7 +169,7 @@ START-OF-SELECTION.
           WRITE: / 'Timeout reached (15 minutes). Aborting background jobs for request:', lv_requid.
 
           " 1) Find and abort active background jobs (BIDTPR_*) associated with this DTP request
-          DATA(lv_req_str)     = CONV string( lv_requid ).
+          DATA(lv_req_str) = CONV string( lv_requid ).
           CONDENSE lv_req_str NO-GAPS.
           DATA(lv_job_pattern) = |BIDTPR_{ lv_req_str }%|.
 
@@ -228,29 +233,23 @@ START-OF-SELECTION.
       ENDIF.
 
       " 5. Activate the loaded green request(s) in ADSO
-      WRITE: / 'Starting ADSO activation for:', lc_adso_name.
+      WRITE: / 'Starting ADSO activation for:', ls_cfg-adso_name.
 
-      DATA(lo_act_api) = cl_rsdso_activate_api=>create( i_adsonm = lc_adso_name ).
+      DATA(lo_act_api) = cl_rsdso_activate_api=>create( i_adsonm = ls_cfg-adso_name ).
       DATA(lt_act_req_tsn) = lo_act_api->activate_all( ).
 
       COMMIT WORK AND WAIT.
-      WRITE: / 'Data in ADSO', lc_adso_name, 'has been successfully activated.'.
+      WRITE: / 'Data in ADSO', ls_cfg-adso_name, 'has been successfully activated.'.
 
-      " 6. Save successful execution period (YYYYMM) in TVARVC to prevent duplicate runs
-      CLEAR ls_tvarvc.
-      ls_tvarvc-name = lc_tvarvc_name.
-      ls_tvarvc-type = 'P'.
-      ls_tvarvc-numb = '0000'.
-      ls_tvarvc-sign = 'I'.
-      ls_tvarvc-opti = 'EQ'.
-      ls_tvarvc-low  = lv_curr_yyyymm.
-
-      MODIFY tvarvc FROM ls_tvarvc.
+      " 6. Save successful execution period (YYYYMM) in ZBW_ADSO_RELOAD to prevent duplicate runs
+      UPDATE zbw_adso_reload
+          SET last_done_ym = @lv_curr_yyyymm
+          WHERE proc_alias   = @p_alias.
       IF sy-subrc = 0.
         COMMIT WORK AND WAIT.
-        WRITE: / 'TVARVC parameter', lc_tvarvc_name, 'updated with value:', lv_curr_yyyymm.
+        WRITE: / 'ZBW_ADSO_RELOAD updated for alias', p_alias, 'with LAST_DONE_YM =', lv_curr_yyyymm.
       ELSE.
-        WRITE: / 'WARNING: Failed to update TVARVC parameter', lc_tvarvc_name.
+        WRITE: / 'WARNING: Failed to update LAST_DONE_YM in ZBW_ADSO_RELOAD for alias', p_alias.
       ENDIF.
   CATCH cx_rs_static_check INTO DATA(lx_error).
     DATA(lv_err_text) = lx_error->get_text( ).
