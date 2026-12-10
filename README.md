@@ -1,12 +1,21 @@
+# SAP BW Service ABAP Programs for Daily ETL Process Chains
 
-
-# SAP BW ADSO Monthly Reload Automation (`Z_BW_RELOAD_BDGDSWHSL_LM`)
-
-An ABAP utility program for **SAP BW 7.4 / 7.5 on HANA** designed to automate the monthly reload of previous-month data into an Advanced DataStore Object (ADSO). It handles selective deletion, asynchronous Data Transfer Process (DTP) orchestration, timeout cleanup to prevent ADSO activation locks, and programmatic request activation.
+This repository contains service ABAP utility programs used in daily SAP BW Process Chains (`RSPC`) to orchestrate, monitor, and maintain data loads from external source systems.
 
 ---
 
-## 📋 Overview & Business Logic
+## 📦 Programs Included
+
+### 1. SAP BW ADSO Monthly Reload Automation ([`Z_BW_RELOAD_BDGDSWHSL_LM`](./ABAP/REPORT%20z_bw_reload_bdgdshwsl_lm.abap))
+
+An ABAP utility program for **SAP BW 7.4 / 7.5 on HANA** designed to automate the monthly reload of previous-month data into an Advanced DataStore Object (ADSO). It handles selective deletion, asynchronous Data Transfer Process (DTP) orchestration, timeout cleanup to prevent ADSO activation locks, and programmatic request activation.
+
+#### 💡 Why This Program Is Needed (Business Context)
+When accountants retroactively edit or correct waybill line items in the external **1C** system, its export mechanism generates completely new technical keys (`UID` and `Line`) for the modified record instead of updating the existing ones. Because SAP BW relies on these technical keys for data ingestion, the corrected line item is loaded as a brand-new entity alongside the obsolete record.
+
+This creates **phantom duplicates** that are nearly impossible to detect or reconcile through standard delta or deduplication logic, as retroactive edits frequently alter core business attributes at the same time—including the **material (nomenclature) name, waybill date, quantity, and key financial figures** (sales amount, supplier amount, markup, VAT amount, etc.). To purge these phantom records after the accounting period closes without straining SAP HANA with frequent full reloads, this utility automates a scheduled monthly slice refresh: selectively deleting the previous month's data and cleanly reloading it from the staging table.
+
+#### 📋 Overview & Business Logic
 
 When scheduled inside an SAP BW Process Chain (`RSPC`), the program performs the following steps:
 
@@ -28,9 +37,7 @@ When scheduled inside an SAP BW Process Chain (`RSPC`), the program performs the
 7. **State Persistence**:
    * Records the completed `YYYYMM` period into `TVARVC` (`Z_BW_BDGDSWHSL_LM_DONE`).
 
----
-
-## ⚙️ Technical Configuration
+#### ⚙️ Technical Configuration
 
 Key constants defined at the top of `Z_BW_RELOAD_BDGDSWHSL_LM`:
 
@@ -43,9 +50,7 @@ Key constants defined at the top of `Z_BW_RELOAD_BDGDSWHSL_LM`:
 | `LC_WAIT_INTERVAL` | `5` | DTP status polling interval (in seconds) |
 | `LC_MAX_WAIT_SEC` | `900` | Maximum wait timeout before aborting hung DTP jobs (15 minutes) |
 
----
-
-## 🖥️ Selection Screen Parameters
+#### 🖥️ Selection Screen Parameters
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -53,11 +58,9 @@ Key constants defined at the top of `Z_BW_RELOAD_BDGDSWHSL_LM`:
 | `P_FORCE` | `CHAR1` (Checkbox) | `''` | Bypasses the `day = 25` and `TVARVC` duplicate-run checks (for manual reruns) |
 | `P_TEST` | `CHAR1` (Checkbox) | `''` | **Dry Run / Simulation mode**: validates dates and conditions without deleting data, running DTP, or updating `TVARVC` |
 
----
+#### 🚀 Setup & Deployment Guide
 
-## 🚀 Setup & Deployment Guide
-
-### 1. Create the Program (`SE38`)
+##### 1. Create the Program (`SE38`)
 1. Create an executable program named `Z_BW_RELOAD_BDGDSWHSL_LM` in transaction `SE38`.
 2. Paste the ABAP source code and activate (`Ctrl+F3`).
 3. Maintain selection texts (`Goto -> Text Elements -> Selection Texts`):
@@ -66,11 +69,11 @@ Key constants defined at the top of `Z_BW_RELOAD_BDGDSWHSL_LM`:
    * `P_FORCE`: `Bypass 25th Day & TVARVC Check`
    * `P_TEST`: `Simulation Mode (Dry Run)`
 
-### 2. Initialize `TVARVC` Parameter (`STVARV`)
+##### 2. Initialize `TVARVC` Parameter (`STVARV`)
 1. Open transaction `STVARV` and switch to edit mode on the **Parameter** tab.
 2. Create parameter `Z_BW_BDGDSWHSL_LM_DONE` with an empty initial value and save.
 
-### 3. Configure Program Variants (`SE38`)
+##### 3. Configure Program Variants (`SE38`)
 * **`PROD` Variant (for Process Chains)**:
   * Leave `P_FORCE` and `P_TEST` unchecked.
   * In Variant Attributes, set `P_REFDT` Selection Variable to **`D` (Dynamic Date Calculation)** -> **`Current Date`**.
@@ -78,15 +81,13 @@ Key constants defined at the top of `Z_BW_RELOAD_BDGDSWHSL_LM`:
   * Check both `P_FORCE` and `P_TEST`.
   * Set `P_REFDT` to **`D` (Dynamic Date Calculation)** -> **`Current Date`**.
 
-### 4. Integrate into Process Chain (`RSPC`)
+##### 4. Integrate into Process Chain (`RSPC`)
 1. Open your target Process Chain in `RSPC`.
 2. Under **General Services**, drag the **ABAP Program** process type into the chain.
 3. Assign program `Z_BW_RELOAD_BDGDSWHSL_LM` with variant **`PROD`**.
 4. Connect preceding/succeeding steps and activate the chain. *(No separate DTP or ADSO Activation steps are required after this program, as both are handled internally).*
 
----
-
-## 🔐 Required Authorizations
+#### 🔐 Required Authorizations
 
 Ensure the background execution user (e.g., `ALEREMOTE` / `BWREMOTE`) has permissions for:
 * Selective deletion on ADSO `BDGDSWHSL` (`S_RS_ADSO` / `S_RS_ICUBE`).
