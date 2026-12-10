@@ -40,10 +40,12 @@ These **phantom duplicates** cannot be caught by standard delta logic because re
 
 #### Deployment Steps
 1. **Dictionary & Maintenance (`SE11` / `SM30`)**: Activate transparent table `ZBW_ADSO_RELOAD` with a single-step maintenance view, then add active rows (`ACTIVE = 'X'`) for each flow (e.g., `RP_WH`, `PP_WH`).
-   <img width="1083" height="399" alt="изображение" src="https://github.com/user-attachments/assets/cf51a596-6061-4ef5-b63d-a88664374a95" />
 
-3. **ABAP Program (`SE38`)**: Create and activate `Z_BW_RELOAD_BDGDSWHSL_LM`, then maintain selection texts (`P_ALIAS`, `P_REFDT`, `P_FORCE`, `P_TEST`) and block title `TEXT-001`.
-4. **Variants (`SE38`)**: Create a dedicated variant per alias (e.g., `RP_WH`) with `P_ALIAS` filled, `P_FORCE`/`P_TEST` unchecked, and `P_REFDT` bound to dynamic variable **Current Date** (`D`).
+2. **ABAP Program (`SE38`)**: Create and activate `Z_BW_RELOAD_BDGDSWHSL_LM`, then maintain selection texts (`P_ALIAS`, `P_REFDT`, `P_FORCE`, `P_TEST`) and block title `TEXT-001`.
+3. **Variants (`SE38`)**: Create a dedicated variant per alias (e.g., `RP_WH`) with `P_ALIAS` filled, `P_FORCE`/`P_TEST` unchecked, `Protect Variant` enabled, and `P_REFDT` bound to dynamic variable **Current Date** (`D`).
+
+ <img width="1083" height="399" alt="изображение" src="https://github.com/user-attachments/assets/cf51a596-6061-4ef5-b63d-a88664374a95" />
+
 5. **Process Chain (`RSPC`)**: Insert an **ABAP Program** step using the alias variant. No extra DTP or activation steps are needed afterward.
 
 #### Required Authorizations
