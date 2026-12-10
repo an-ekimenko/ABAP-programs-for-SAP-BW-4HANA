@@ -4,7 +4,7 @@
 
 An ABAP utility program for **SAP BW 7.4 / 7.5 on HANA** designed to automate the monthly reload of previous-month data into an Advanced DataStore Object (ADSO). It handles selective deletion, asynchronous Data Transfer Process (DTP) orchestration, timeout cleanup to prevent ADSO activation locks, and programmatic request activation.
 
-### 1. SAP BW ADSO Monthly Reload Automation ([`Z_BW_RELOAD_BDGDSWHSL_LM`](./ABAP/REPORT%20z_bw_reload_bdgdshwsl_lm.abap))
+### 1. SAP BW ADSO Monthly Reload Automation ([`Z_BW_RELOAD_BDGDSWHSL_LM`](./ABAP/REPORT%20z_bw_reload_bdgdswhsl_lm.abap))
 
 An ABAP utility program for **SAP BW 7.4 / 7.5 on HANA** designed to automate the monthly reload of previous-month data into an Advanced DataStore Object (ADSO). 
 
