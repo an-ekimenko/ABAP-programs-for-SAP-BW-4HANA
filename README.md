@@ -1,17 +1,17 @@
-# SAP BW Service ABAP Utilities
+# SAP BW/4HANA ETL Orchestration & Service Utilities
 
-Service ABAP programs for daily SAP BW Process Chains (`RSPC`) that automate data loads, ADSO cleanup, and DTP monitoring.
+Metadata-driven, self-healing orchestration utilities for daily **SAP BW/4HANA** and **BW on HANA** Process Chains (`RSPC`) that automate idempotent data loads, ADSO slice maintenance, and resilient DTP execution.
 
-## Programs Included
+## Orchestration Modules Included
 
-### 1. Monthly ADSO Reload ([`Z_BW_RELOAD_BDGDSWHSL_LM`](</ABAP/REPORT z_bw_reload_bdgdshwsl_lm.abap>))
+### 1. Monthly ADSO Slice Refresh ([`Z_BW_RELOAD_BDGDSWHSL_LM`](</ABAP/REPORT z_bw_reload_bdgdshwsl_lm.abap>))
 
-An ABAP utility for **SAP BW 7.4 / 7.5 on HANA** that automates prior-month data reloads into any configured ADSO using control table `ZBW_ADSO_RELOAD`.
+A native ABAP orchestration utility for **SAP BW/4HANA** and **BW 7.4 / 7.5 on HANA** that automates idempotent prior-month data reloads into any configured ADSO via the `ZBW_ADSO_RELOAD` control table.
 
-#### Business Context
-When accountants edit waybills retroactively in **1C**, the export generates brand-new technical keys (`UIDDocument` and `Line`) instead of updating old rows. Because SAP BW loads records by technical key, modified rows arrive alongside outdated entries.
+#### Architectural & Business Context
+When accountants retroactively edit waybills in **1C**, the upstream export generates brand-new technical keys (`UIDDocument` and `Line`) instead of updating existing records. Because SAP BW ingests data by technical key, modified rows arrive alongside outdated entries.
 
-These **phantom duplicates** cannot be caught by standard delta logic because retroactive edits also change material names, dates, quantities, and financial amounts (sales, supplier cost, markup, VAT). To purge them after period close without straining HANA, this tool runs a monthly slice refresh: deleting the previous month and reloading it cleanly.
+These **phantom duplicates** bypass standard delta logic because retroactive edits also mutate material descriptions, dates, quantities, and financial metrics (sales, supplier cost, markup, VAT). To purge stale records after period close without straining SAP HANA memory, this module executes an automated monthly slice refresh—selectively deleting the prior-month partition and reloading it cleanly with built-in lock and timeout guards.
 
 #### Execution Flow
 1. **Config Lookup (`ZBW_ADSO_RELOAD`)**: Fetches active settings for `P_ALIAS` (`ACTIVE = 'X'`), stopping if missing or incomplete.
