@@ -9,7 +9,7 @@ Service ABAP programs for daily SAP BW Process Chains (`RSPC`) that automate dat
 An ABAP utility for **SAP BW 7.4 / 7.5 on HANA** that automates prior-month data reloads into any configured ADSO using control table `ZBW_ADSO_RELOAD`.
 
 #### Business Context
-When accountants edit waybills retroactively in **1C**, the export generates brand-new technical keys (`UID` and `Line`) instead of updating old rows. Because SAP BW loads records by technical key, modified rows arrive alongside outdated entries.
+When accountants edit waybills retroactively in **1C**, the export generates brand-new technical keys (`UIDDocument` and `Line`) instead of updating old rows. Because SAP BW loads records by technical key, modified rows arrive alongside outdated entries.
 
 These **phantom duplicates** cannot be caught by standard delta logic because retroactive edits also change material names, dates, quantities, and financial amounts (sales, supplier cost, markup, VAT). To purge them after period close without straining HANA, this tool runs a monthly slice refresh: deleting the previous month and reloading it cleanly.
 
